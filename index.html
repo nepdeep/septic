@@ -1,0 +1,1301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Septic Tank Lab — a flow-through settling basin, not a storage pit</title>
+<style>
+/* ============================== VISUAL LANGUAGE (§3.4) ==============================
+   navy near-black scene, hairline panels, ONE amber accent for actionable things,
+   two semantic colors: teal = clear/treated water, red = solids/risk.            */
+:root{
+  --bg:#0B1018;
+  --panel:rgba(15,20,29,.86);
+  --hair:rgba(255,255,255,.10);
+  --ink:#E8ECF3;
+  --dim:#9AA5B4;
+  --amber:#FFB020;         /* actionable ONLY */
+  --teal:#37D0A0;          /* semantic: clear / treated water */
+  --red:#FF5A48;           /* semantic: solids / risk */
+  --radius:12px;
+  --mono:ui-monospace,'Cascadia Mono',Consolas,Menlo,monospace;
+  --sans:system-ui,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--ink);
+  font-family:var(--sans);font-size:15px;-webkit-user-select:none;user-select:none;
+  touch-action:none}
+canvas#scene{position:fixed;inset:0;width:100%;height:100%;display:block}
+
+/* panels */
+.panel{background:var(--panel);border:1px solid var(--hair);border-radius:var(--radius);
+  backdrop-filter:blur(6px);padding:10px 12px}
+.micro{font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim)}
+
+/* top-left readouts */
+#readouts{position:fixed;top:12px;left:12px;min-width:196px;z-index:5}
+#readouts .row{display:flex;justify-content:space-between;gap:14px;padding:2px 0;
+  align-items:baseline}
+#readouts .val{font-family:var(--mono);font-variant-numeric:tabular-nums;
+  font-size:15px;text-align:right;white-space:nowrap}
+#readouts .val.teal{color:var(--teal)} #readouts .val.red{color:var(--red)}
+
+/* top-center progress */
+#progress{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:5;
+  display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px 16px}
+#dots{display:flex;gap:8px}
+#dots i{width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.14);
+  border:1px solid var(--hair)}
+#dots i.done{background:rgba(255,255,255,.45)}
+#dots i.now{background:var(--amber);border-color:var(--amber)}
+#chname{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink)}
+
+/* top-right legend + overlay toggles */
+#legend{position:fixed;top:12px;right:12px;z-index:5;max-width:230px}
+#legend .key{display:flex;align-items:center;gap:8px;padding:2px 0;font-size:12px;
+  color:var(--dim)}
+#legend .sw{width:10px;height:10px;border-radius:3px;flex:none}
+#legend .toggles{display:flex;gap:6px;margin-top:8px}
+button.tgl{font:11px var(--sans);letter-spacing:.1em;color:var(--dim);cursor:pointer;
+  background:transparent;border:1px solid var(--hair);border-radius:8px;
+  padding:6px 9px;min-height:30px}
+button.tgl.on{color:var(--amber);border-color:var(--amber)}
+
+/* bottom-center lesson card */
+#card{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:6;
+  width:min(560px,calc(100vw - 20px));padding:14px 16px;transition:opacity .3s}
+#card .eyebrow{font-size:10px;letter-spacing:.16em;text-transform:uppercase;
+  color:var(--amber);margin-bottom:4px}
+#card h2{font-size:19px;font-weight:650;margin-bottom:6px;letter-spacing:-.01em}
+#card p{font-size:13.5px;line-height:1.45;color:var(--ink)}
+#card .monoline{font-family:var(--mono);font-variant-numeric:tabular-nums;
+  font-size:13px;color:var(--teal);margin-top:8px;min-height:16px;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis}
+#card .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+#chapterControls{margin-top:10px;display:none}
+#chapterControls.show{display:block}
+
+/* buttons — amber = actionable */
+button.act{font:600 13px var(--sans);color:#14100a;background:var(--amber);
+  border:none;border-radius:9px;padding:11px 16px;min-height:44px;min-width:44px;
+  cursor:pointer;letter-spacing:.02em}
+button.act:disabled{opacity:.35;cursor:default}
+button.ghost{font:600 13px var(--sans);color:var(--amber);background:transparent;
+  border:1px solid var(--amber);border-radius:9px;padding:11px 16px;min-height:44px;
+  cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+
+/* slider factory rows */
+.sliderRow{display:flex;align-items:center;gap:10px;padding:5px 0}
+.sliderRow label{font-size:11px;letter-spacing:.12em;text-transform:uppercase;
+  color:var(--dim);width:118px;flex:none}
+.sliderRow input[type=range]{flex:1;height:44px;accent-color:var(--amber);
+  background:transparent;cursor:pointer}
+.sliderRow .sv{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:13px;
+  color:var(--ink);width:86px;text-align:right;flex:none}
+.sliderRow .togBtn{min-width:74px}
+
+/* bottom-right controls hint */
+#hint{position:fixed;right:12px;bottom:14px;z-index:5;font-size:11px;color:var(--dim);
+  padding:8px 12px;max-width:220px;line-height:1.5}
+#hint b{color:var(--ink);font-weight:600}
+
+/* modal quiz */
+#modalWrap{position:fixed;inset:0;z-index:20;display:none;align-items:center;
+  justify-content:center;background:rgba(5,8,13,.72)}
+#modalWrap.show{display:flex}
+#modal{width:min(500px,calc(100vw - 28px));padding:20px}
+#modal .eyebrow{font-size:10px;letter-spacing:.16em;text-transform:uppercase;
+  color:var(--amber);margin-bottom:6px}
+#modal h3{font-size:17px;margin-bottom:12px;line-height:1.35}
+#modal .opt{display:block;width:100%;text-align:left;font:13.5px var(--sans);
+  color:var(--ink);background:rgba(255,255,255,.03);border:1px solid var(--hair);
+  border-radius:9px;padding:12px;margin:7px 0;cursor:pointer;min-height:44px;
+  line-height:1.35}
+#modal .opt:hover{border-color:var(--amber)}
+#modal .opt.sel{border-color:var(--amber);background:rgba(255,176,32,.08)}
+#modal .opt.right{border-color:var(--teal);background:rgba(55,208,160,.08)}
+#modal .opt.wrong{border-color:var(--red);background:rgba(255,90,72,.07)}
+#modal .fb{font-size:12.5px;color:var(--dim);margin-top:8px;min-height:32px;line-height:1.4}
+#modal .btns{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
+
+/* formal statement typographic moment */
+#modal .formal{font-family:var(--mono);font-size:15px;color:var(--teal);
+  border-left:2px solid var(--teal);padding:10px 14px;margin:12px 0;line-height:1.6}
+
+/* self-test banner */
+#banner{position:fixed;top:0;left:0;right:0;z-index:50;display:none;
+  background:var(--red);color:#fff;font:600 13px var(--sans);padding:10px 16px;
+  text-align:center}
+#banner.show{display:block}
+
+/* environment cross-fade veil */
+#veil{position:fixed;inset:0;z-index:4;background:var(--bg);opacity:0;
+  pointer-events:none;transition:opacity .85s ease}
+#veil.on{opacity:1}
+@media (prefers-reduced-motion: reduce){
+  #veil{transition:none} #card{transition:none}
+}
+
+/* responsive to 380px */
+@media (max-width:560px){
+  #readouts{min-width:150px;padding:8px 10px;font-size:12px}
+  #readouts .val{font-size:12.5px}
+  #legend{max-width:150px;padding:8px 10px}
+  #legend .key{font-size:10.5px}
+  #progress{padding:6px 10px}
+  #hint{display:none}
+  #card h2{font-size:16px}
+  #card{bottom:8px}
+}
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div id="veil"></div>
+<div id="banner" role="alert"></div>
+
+<div id="readouts" class="panel" aria-label="live readouts"></div>
+
+<div id="progress" class="panel">
+  <div id="dots" aria-hidden="true"></div>
+  <div id="chname">CHAPTER 0</div>
+</div>
+
+<div id="legend" class="panel">
+  <div class="micro" style="margin-bottom:6px">Legend</div>
+  <div class="key"><span class="sw" style="background:var(--amber)"></span>you can act on it</div>
+  <div class="key"><span class="sw" style="background:var(--teal)"></span>clear (treated) water</div>
+  <div class="key"><span class="sw" style="background:var(--red)"></span>solids · risk</div>
+  <div class="toggles">
+    <button class="tgl" id="tglV" aria-pressed="false">V · flow</button>
+    <button class="tgl" id="tglT" aria-pressed="false">T · measure</button>
+  </div>
+</div>
+
+<div id="card" class="panel" aria-live="polite">
+  <div class="eyebrow" id="cardEyebrow"></div>
+  <h2 id="cardTitle"></h2>
+  <p id="cardText"></p>
+  <div id="chapterControls"></div>
+  <div class="monoline" id="cardMono"></div>
+  <div class="btns" id="cardBtns"></div>
+</div>
+
+<div id="hint" class="panel"></div>
+
+<div id="modalWrap" role="dialog" aria-modal="true">
+  <div id="modal" class="panel">
+    <div class="eyebrow" id="mEyebrow"></div>
+    <h3 id="mTitle"></h3>
+    <div id="mBody"></div>
+    <div class="fb" id="mFb"></div>
+    <div class="btns" id="mBtns"></div>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ================================ CONFIG ================================ */
+const CONFIG = {
+  // tank geometry — single-compartment; width is the into-screen dimension,
+  // derived from volume so the liter value is the honest source of truth
+  TANK_L: 3.0,          // m, inlet -> outlet
+  TANK_H: 1.5,          // m, water depth (a working tank is ALWAYS full to the outlet invert)
+  V_DEFAULT: 4000,      // liters (typical 4-bedroom home)
+  V_SMALL: 2000,        // liters (CH4 comparison twin)
+  // household
+  Q_SETTINGS: [100, 300, 600, 1200, 2400],  // L/day dial detents for CH1
+  Q_TYPICAL: 600,       // L/day, 4-person household
+  FLUSH_L: 9,           // liters per (old-style) toilet flush
+  // solids model: 3 classes, equal mass per particle (simplification, stated).
+  // Stokes-law ballpark for septic influent: grit/food solids sink fast,
+  // organic fines are the slow dangerous tail (log-uniform: sizes span orders
+  // of magnitude), fats/grease float. Ranges give ~60-85% removal at
+  // household flows, matching real primary settling.
+  SLUG_N: 200,
+  FRAC_GRIT: 0.30, FRAC_FINE: 0.50, FRAC_GREASE: 0.20,
+  GRIT_VS: [2e-3, 8e-3],        // m/s downward
+  FINE_VS_LOG: [2e-7, 5e-5],    // m/s downward, log-uniform
+  GREASE_VS: [-3e-3, -1e-3],    // m/s, negative = floats
+  SEED_STANDARD: 12345,         // the "identical every time" slug (fairness by construction)
+  // long-run (CH5) bookkeeping
+  SOLIDS_KG_DAY: 0.20,      // ~50 g TSS/person/day x 4 people
+  SLUDGE_L_PER_KG: 5,       // settled sludge is watery: ~5 L bed volume per kg solids
+  PUMP_INTERVAL_Y: 3,
+  PUMP_COST: 350,           // $ per pump-out, US ballpark (CH5 end card)
+  DRAIN_CAP_KG: 300,        // cumulative escaped solids that fully clog the drain field
+  YEARS_CH5: 15,
+  // integrator
+  FIXED_DT: 1/120,          // s, fixed timestep inside a frame-time accumulator
+  MAX_FRAME: 0.25,          // s, accumulator clamp
+  TEST_SECONDS: 8,          // each CH1 standard test compresses transit to ~8 real s
+  SETTLE_SECONDS: 20,       // CH2 zero-flow settling compressed to ~20 real s
+  // self-test constants — generated 2026-07-04 by running THIS pure core
+  // headlessly in Chrome (no Node on the build machine): escaped counts of the
+  // seed-12345 standard slug, per Q_SETTINGS entry, 4000 L clean tank.
+  // Strictly monotonic; stepped integrator matched the closed-form solver
+  // exactly (35 = 35 at 600 L/day). Re-asserted on every page load.
+  SELF_TEST: { escaped: [4, 20, 35, 42, 57] }
+};
+
+/* ============================ UTIL + TWEENS ============================= */
+function clamp(v,a,b){ return v<a?a:(v>b?b:v); }
+function lerp(a,b,t){ return a+(b-a)*t; }
+function easeOut(t){ return 1-Math.pow(1-t,3); }
+function fmt(v,d){ return v.toFixed(d===undefined?1:d); }
+// mulberry32 — seeded PRNG so runs are reproducible and comparisons fair (§3.2.4)
+function mulberry32(seed){
+  let a = seed >>> 0;
+  return function(){
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/* =============================== SIM CORE ===============================
+   Pure functions + plain state. Nothing above __DOM_BOUNDARY__ touches the
+   DOM — this whole core also runs headlessly for the self-test.
+
+   HONESTY RULES for this subject (§3.2):
+   - Conservation is structural: there is ONE flow variable. "Outflow" is the
+     same number as inflow, because a full tank displaces what enters. No
+     separate outflow state exists that could drift.
+   - The naked case is exact: q === 0 makes horizontal velocity exactly 0.
+     No ambient current, no decay, no jitter term exists anywhere.
+   - Settled/scummed particles leave the active set and can never move again
+     (the static-friction analog: zero-states are exactly zero).
+   - "Dirtier effluent at higher flow" EMERGES from linear particle motion in
+     the tank geometry. No formula maps flow -> effluent quality directly. */
+
+function makeGeom(vLiters, sludgeL, scumL){
+  const L = CONFIG.TANK_L, H = CONFIG.TANK_H;
+  const W = vLiters / (L * H * 1000);            // m, from volume
+  const hSludge = clamp(sludgeL / (L * W * 1000), 0, H);
+  const hScum   = clamp(scumL   / (L * W * 1000), 0, H - hSludge);
+  const Heff = H - hSludge - hScum;              // the clear-water window height
+  const VeffL = clamp(vLiters - sludgeL - scumL, 0, vLiters);
+  return { L, H, W, hSludge, hScum, Heff, VeffL, vLiters };
+}
+// horizontal plug-flow velocity through the clear window; q in L/day -> m/s
+function flowU(geom, qLpd){
+  if (qLpd <= 0 || geom.Heff <= 0.02) return 0;  // EXACT zero — naked-case rule
+  return (qLpd / 1000 / 86400) / (geom.W * geom.Heff);
+}
+function retentionDays(geom, qLpd){
+  return qLpd > 0 ? geom.VeffL / qLpd : Infinity;
+}
+// deterministic slug: n particles, class then properties from one PRNG stream
+function makeSlug(seed, n, geom, disposal){
+  const r = mulberry32(seed), P = [];
+  const fg = CONFIG.FRAC_GRIT, ff = CONFIG.FRAC_FINE + (disposal ? 0.10 : 0);
+  for (let i=0;i<n;i++){
+    const c = r(); let vs, cls;
+    if (c < fg){ cls=0; vs = lerp(CONFIG.GRIT_VS[0], CONFIG.GRIT_VS[1], r()); }
+    else if (c < fg+ff){ cls=1;
+      const lo=Math.log(CONFIG.FINE_VS_LOG[0]), hi=Math.log(CONFIG.FINE_VS_LOG[1]);
+      vs = Math.exp(lerp(lo,hi,r()));
+    } else { cls=2; vs = lerp(CONFIG.GREASE_VS[0], CONFIG.GREASE_VS[1], r()); }
+    // enters at the inlet, mixed over the clear-window depth (inlet turbulence)
+    P.push({ x:0, y: geom.hScum + r()*geom.Heff, vs, cls, state:0 });
+  }
+  return P;                                       // state: 0 active 1 settled 2 scum 3 escaped
+}
+// one fixed substep of the visual integrator (dtSim = FIXED_DT * timeScale)
+function stepParticles(P, geom, u, dtSim){
+  let active=0, settled=0, scummed=0, escaped=0;
+  const sludgeTop = geom.H - geom.hSludge, scumBot = geom.hScum;
+  for (const p of P){
+    if (p.state===0){
+      p.x += u*dtSim; p.y += p.vs*dtSim;
+      if (p.vs>0 && p.y >= sludgeTop) p.state=1;
+      else if (p.vs<0 && p.y <= scumBot) p.state=2;
+      else if (p.x >= geom.L) p.state=3;
+    }
+    if (p.state===0) active++;
+    else if (p.state===1) settled++;
+    else if (p.state===2) scummed++;
+    else escaped++;
+  }
+  return { active, settled, scummed, escaped };
+}
+// closed-form outcome of the SAME linear motion (exact ODE solution — needed
+// so the CH5 day-loop can run 5,475 days; it is not a separate model)
+function fastSlugRun(geom, qLpd, seed, n, disposal){
+  const u = flowU(geom, qLpd);
+  const P = makeSlug(seed, n, geom, disposal);
+  let settled=0, scummed=0, escaped=0;
+  const sludgeTop = geom.H - geom.hSludge, scumBot = geom.hScum;
+  for (const p of P){
+    if (u <= 0){ if (p.vs>0) settled++; else scummed++; continue; }
+    const tExit = geom.L / u;
+    if (p.vs > 0){ if ((sludgeTop - p.y)/p.vs > tExit) escaped++; else settled++; }
+    else         { if ((p.y - scumBot)/(-p.vs) > tExit) escaped++; else scummed++; }
+  }
+  return { settled, scummed, escaped, n };
+}
+// headless standard test: the STEPPED integrator run to completion, exactly
+// the substep sequence the learner watches — what the self-test asserts on
+function headlessStandardTest(qLpd, vLiters){
+  const geom = makeGeom(vLiters, 0, 0);
+  const u = flowU(geom, qLpd);
+  const timeScale = (geom.L/u) / CONFIG.TEST_SECONDS;
+  const P = makeSlug(CONFIG.SEED_STANDARD, CONFIG.SLUG_N, geom, false);
+  let out=null, guard=0;
+  do { out = stepParticles(P, geom, u, CONFIG.FIXED_DT*timeScale); }
+  while (out.active>0 && ++guard < 20000);
+  return out;
+}
+// CH5: one simulated day of household load against the current tank state
+function simDay(tank, qLpd, daySeed, disposal){
+  const geom = makeGeom(tank.vL, tank.sludgeL, tank.scumL);
+  const r = fastSlugRun(geom, qLpd, daySeed, CONFIG.SLUG_N, disposal);
+  const kg = CONFIG.SOLIDS_KG_DAY * (disposal ? 1.35 : 1);
+  tank.sludgeL += (kg * r.settled / r.n) * CONFIG.SLUDGE_L_PER_KG;
+  tank.scumL   += (kg * r.scummed / r.n) * CONFIG.SLUDGE_L_PER_KG;
+  const escKg = kg * r.escaped / r.n;
+  tank.cumEscKg += escKg;
+  return { escFrac: r.escaped / r.n, escKg };
+}
+function makeTank(vL, label){
+  return { vL, sludgeL:0, scumL:0, cumEscKg:0, particles:[],
+           counts:{active:0,settled:0,scummed:0,escaped:0}, label:label||'' };
+}
+//__DOM_BOUNDARY__ — everything below may touch the DOM; nothing above does.
+/* ============================ SCENE / CANVAS ============================ */
+const canvas = document.getElementById('scene');
+const ctx = canvas.getContext('2d');
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const COL = { bg:'#0B1018', ink:'#E8ECF3', dim:'#9AA5B4', amber:'#FFB020',
+  teal:'#37D0A0', red:'#FF5A48', fine:'#FF8A7A', grease:'#FFC2B5',
+  hair:'rgba(255,255,255,.12)', water:'#0E2233', sludge:'#59241B',
+  scum:'#6E3A22', soil:'#0F0D12' };
+let VW=0, VH=0, DPR=1, decor=[];
+
+function resize(){
+  DPR = Math.min(window.devicePixelRatio||1, 2);
+  VW = window.innerWidth; VH = window.innerHeight;
+  canvas.width = VW*DPR; canvas.height = VH*DPR;
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  const r = mulberry32(777); decor = [];        // seeded décor — no Math.random
+  for (let i=0;i<70;i++) decor.push({x:r(), y:r(), s:r()});
+}
+window.addEventListener('resize', resize); resize();
+
+// global mutable app state (DOM side)
+const S = {
+  chapter:0, view:'hidden', q:0,
+  tanks:[makeTank(CONFIG.V_DEFAULT)],
+  timeScale:1, simClock:0, running:false, paused:false,
+  overlayV:false, overlayT:false,
+  markers:[], prediction:null, disposal:false, seed:CONFIG.SEED_STANDARD,
+  flushCount:0, inToday:0, outToday:0,
+  fx:[], houseRect:null, canFlush:false,
+  ch5:null, sandbox:false, monoFn:null, gateFn:null,
+};
+function drainHealth(){ return clamp(1 - S.tanks[0].cumEscKg/CONFIG.DRAIN_CAP_KG, 0, 1); }
+
+function layout(){
+  const groundY = VH*0.32;
+  if (S.view==='twin'){
+    const w = Math.min(VW*0.34, 330), h = Math.min(VH*0.30, 210), gap = VW*0.06;
+    const x0 = VW/2 - w - gap/2, y = groundY + VH*0.10;
+    return { groundY, tanks:[ {x:x0,y,w,h}, {x:VW/2+gap/2,y,w:w*0.72,h} ] };
+  }
+  const w = Math.min(VW*0.46, 520), h = Math.min(VH*0.32, 230);
+  return { groundY, tanks:[ {x:VW*0.30, y:groundY+VH*0.10, w, h} ] };
+}
+function text(s,x,y,c,size,align,mono){
+  ctx.fillStyle=c||COL.dim; ctx.textAlign=align||'left'; ctx.textBaseline='middle';
+  ctx.font=(size||11)+'px '+(mono===false?'system-ui':'ui-monospace,Consolas,monospace');
+  ctx.fillText(s,x,y);
+}
+
+function drawBG(groundY){
+  ctx.fillStyle = COL.bg; ctx.fillRect(0,0,VW,groundY);
+  const g = ctx.createLinearGradient(0,groundY,0,VH);
+  g.addColorStop(0,'#14121A'); g.addColorStop(1,COL.soil);
+  ctx.fillStyle=g; ctx.fillRect(0,groundY,VW,VH-groundY);
+  ctx.strokeStyle='rgba(255,255,255,.18)'; ctx.lineWidth=1;
+  ctx.beginPath(); ctx.moveTo(0,groundY+.5); ctx.lineTo(VW,groundY+.5); ctx.stroke();
+  ctx.fillStyle='rgba(255,255,255,.05)';
+  for (const d of decor){ const y=groundY+30+d.y*(VH-groundY-40);
+    ctx.fillRect(d.x*VW, y, 2+d.s*3, 2); }
+}
+function drawHouse(groundY){
+  const hw=Math.min(VW*0.13,120), hh=hw*0.72, hx=VW*0.09, hy=groundY-hh;
+  S.houseRect={x:hx-14,y:hy-hw*0.42-14,w:hw+28,h:hh+hw*0.42+28}; // generous tap target
+  ctx.strokeStyle=COL.hair; ctx.fillStyle='rgba(255,255,255,.04)'; ctx.lineWidth=1;
+  ctx.fillRect(hx,hy,hw,hh); ctx.strokeRect(hx+.5,hy+.5,hw,hh);
+  ctx.beginPath(); ctx.moveTo(hx-hw*0.08,hy); ctx.lineTo(hx+hw/2,hy-hw*0.40);
+  ctx.lineTo(hx+hw*1.08,hy); ctx.closePath();
+  ctx.fillStyle='rgba(255,255,255,.06)'; ctx.fill(); ctx.stroke();
+  ctx.fillStyle = S.q>0 ? 'rgba(232,236,243,.30)' : 'rgba(232,236,243,.08)';
+  ctx.fillRect(hx+hw*0.15,hy+hh*0.28,hw*0.22,hh*0.30);            // window
+  ctx.fillRect(hx+hw*0.60,hy+hh*0.28,hw*0.22,hh*0.30);
+  if (S.canFlush){                                                 // actionable = amber
+    ctx.strokeStyle=COL.amber; ctx.lineWidth=1.5;
+    ctx.strokeRect(hx-6.5,hy-hw*0.44-6.5,hw+13,hh+hw*0.44+13);
+    text('TAP TO FLUSH', hx+hw/2, hy-hw*0.44-16, COL.amber, 10, 'center');
+  }
+  return {hx,hy,hw,hh};
+}
+function pipePath(x1,y1,x2,y2){
+  ctx.strokeStyle='rgba(255,255,255,.25)'; ctx.lineWidth=5; ctx.lineCap='round';
+  ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke();
+  ctx.strokeStyle='rgba(11,16,24,.9)'; ctx.lineWidth=3;
+  ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke();
+}
+function drawDrainField(groundY, fromX, fromY){
+  const fx = VW*0.80, w = Math.min(VW*0.15,150);
+  pipePath(fromX, fromY, fx-8, fromY);
+  const health = drainHealth();
+  const cTrench = 'rgba(' + Math.round(lerp(55,255,1-health)) + ',' +
+    Math.round(lerp(208,90,1-health)) + ',' + Math.round(lerp(160,72,1-health)) + ',.35)';
+  for (let i=0;i<3;i++){
+    const ty = fromY - 26 + i*26;
+    ctx.fillStyle=cTrench; ctx.fillRect(fx, ty, w, 14);
+    ctx.strokeStyle=COL.hair; ctx.strokeRect(fx+.5, ty+.5, w, 14);
+    ctx.fillStyle='rgba(255,255,255,.25)';
+    for (let d=0;d<6;d++) ctx.fillRect(fx+8+d*(w-16)/5, ty+6, 2, 2);
+  }
+  text('DRAIN FIELD', fx+w/2, fromY-38, COL.dim, 10, 'center');
+  text('health '+Math.round(health*100)+'%', fx+w/2, fromY+34,
+       health>0.35?COL.teal:COL.red, 11, 'center');
+}
+// world->screen inside a tank rect
+function px(rect,geom,x){ return rect.x + (x/geom.L)*rect.w; }
+function py(rect,geom,y){ return rect.y + (y/geom.H)*rect.h; }
+
+function drawTank(tank, rect, groundY, hidden){
+  const geom = makeGeom(tank.vL, tank.sludgeL, tank.scumL);
+  // lid + riser to grade
+  ctx.strokeStyle=COL.hair;
+  ctx.strokeRect(rect.x+rect.w*0.42+.5, groundY, 26, rect.y-groundY);
+  if (hidden){
+    ctx.fillStyle='rgba(0,0,0,.55)'; ctx.fillRect(rect.x,rect.y,rect.w,rect.h);
+    ctx.strokeStyle='rgba(255,255,255,.30)'; ctx.lineWidth=1.5;
+    ctx.strokeRect(rect.x+.5,rect.y+.5,rect.w,rect.h);
+    text('?', rect.x+rect.w/2, rect.y+rect.h/2, 'rgba(255,255,255,.35)', 44, 'center');
+    text('buried · you have never seen inside', rect.x+rect.w/2,
+         rect.y+rect.h+16, COL.dim, 11, 'center');
+    return geom;
+  }
+  // water body
+  ctx.fillStyle=COL.water; ctx.fillRect(rect.x,rect.y,rect.w,rect.h);
+  // clear window glow (teal, stronger when window is tall) — SIGNATURE VIZ base
+  const winTop = py(rect,geom,geom.hScum), winBot = py(rect,geom,geom.H-geom.hSludge);
+  const wg = ctx.createLinearGradient(0,winTop,0,winBot);
+  wg.addColorStop(0,'rgba(55,208,160,.05)'); wg.addColorStop(.5,'rgba(55,208,160,.13)');
+  wg.addColorStop(1,'rgba(55,208,160,.05)');
+  ctx.fillStyle=wg; ctx.fillRect(rect.x,winTop,rect.w,Math.max(0,winBot-winTop));
+  // scum band
+  if (geom.hScum>0.005){
+    ctx.fillStyle=COL.scum; ctx.fillRect(rect.x,rect.y,rect.w,winTop-rect.y);
+    ctx.strokeStyle='rgba(255,90,72,.35)';
+    for (let x=rect.x;x<rect.x+rect.w;x+=9){
+      ctx.beginPath(); ctx.moveTo(x,rect.y); ctx.lineTo(x+5,winTop); ctx.stroke(); }
+  }
+  // sludge bed
+  if (geom.hSludge>0.005){
+    ctx.fillStyle=COL.sludge; ctx.fillRect(rect.x,winBot,rect.w,rect.y+rect.h-winBot);
+    ctx.strokeStyle='rgba(0,0,0,.3)';
+    for (let i=1;i<4;i++){ const yy=winBot+(rect.y+rect.h-winBot)*i/4;
+      ctx.beginPath(); ctx.moveTo(rect.x,yy); ctx.lineTo(rect.x+rect.w,yy); ctx.stroke(); }
+  }
+  // particles — suspended bright, settled/scummed resting dim (they never move again)
+  for (const p of tank.particles){
+    if (p.state===3) continue;
+    const rest = p.state!==0;
+    const sx=px(rect,geom,Math.min(p.x,geom.L)),
+      sy=py(rect,geom, p.state===1 ? geom.H-geom.hSludge+0.03
+           : p.state===2 ? Math.max(geom.hScum-0.03,0.02) : clamp(p.y,0,geom.H));
+    if (rest){ ctx.fillStyle='rgba(255,120,100,.35)';
+      ctx.beginPath(); ctx.arc(sx,sy,1.6,0,6.283); ctx.fill(); continue; }
+    if (p.cls===2){ ctx.strokeStyle=COL.grease; ctx.lineWidth=1;
+      ctx.beginPath(); ctx.arc(sx,sy,2.4,0,6.283); ctx.stroke(); }
+    else { ctx.fillStyle = p.cls===0?COL.red:COL.fine;
+      ctx.beginPath(); ctx.arc(sx,sy,p.cls===0?2.6:1.9,0,6.283); ctx.fill(); }
+  }
+  // walls + inlet/outlet tees
+  ctx.strokeStyle='rgba(255,255,255,.35)'; ctx.lineWidth=1.5;
+  ctx.strokeRect(rect.x+.5,rect.y+.5,rect.w,rect.h);
+  ctx.strokeStyle='rgba(255,255,255,.5)'; ctx.lineWidth=3;
+  const inY=py(rect,geom,0.18*geom.H), outY=py(rect,geom,0.30*geom.H);
+  ctx.beginPath(); ctx.moveTo(rect.x+10,inY-14); ctx.lineTo(rect.x+10,inY+22); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(rect.x+rect.w-10,outY-14);
+  ctx.lineTo(rect.x+rect.w-10,outY+26); ctx.stroke();
+  // SIGNATURE: the clear-water window bracket at the outlet mouth
+  const bx = rect.x+rect.w-24, emph = S.overlayT;
+  ctx.strokeStyle=COL.teal; ctx.lineWidth=emph?2:1.2;
+  ctx.beginPath(); ctx.moveTo(bx,winTop+2); ctx.lineTo(bx+8,winTop+2);
+  ctx.moveTo(bx+4,winTop+2); ctx.lineTo(bx+4,winBot-2);
+  ctx.moveTo(bx,winBot-2); ctx.lineTo(bx+8,winBot-2); ctx.stroke();
+  if (rect.w>200 || emph)
+    text('CLEAR-WATER WINDOW '+fmt(geom.Heff,2)+' m', rect.x+rect.w-14,
+         Math.max(winTop-12, rect.y-12), COL.teal, 10, 'right');
+  // labels under tank
+  text(tank.label||fmt(tank.vL,0)+' L', rect.x+rect.w/2, rect.y+rect.h+14,
+       COL.dim, 11, 'center');
+  return geom;
+}
+/* ============================ OVERLAYS ============================ */
+function drawOverlays(tank, rect, geom){
+  if (S.overlayV){
+    const u = flowU(geom, S.q);
+    const uDay = u*86400;                       // m/day, honest units
+    const winTop=py(rect,geom,geom.hScum), winBot=py(rect,geom,geom.H-geom.hSludge);
+    const len = clamp(uDay/2.5, 2, 40);
+    ctx.strokeStyle='rgba(232,236,243,.5)'; ctx.lineWidth=1;
+    for (let r2=0;r2<3;r2++) for (let c2=0;c2<4;c2++){
+      const ax=rect.x+30+c2*(rect.w-70)/3, ay=lerp(winTop+12,winBot-12,r2/2);
+      ctx.beginPath(); ctx.moveTo(ax,ay); ctx.lineTo(ax+len,ay);
+      ctx.lineTo(ax+len-4,ay-3); ctx.moveTo(ax+len,ay); ctx.lineTo(ax+len-4,ay+3);
+      ctx.stroke();
+    }
+    text(u===0?'u = 0 — perfectly still':'u = '+fmt(uDay,2)+' m/day toward outlet',
+         rect.x+rect.w/2, winBot+14, COL.ink, 10, 'center');
+  }
+  if (S.overlayT){
+    ctx.strokeStyle='rgba(232,236,243,.4)'; ctx.lineWidth=1;
+    for (let m=0;m<=6;m++){ const yy=py(rect,geom,m*0.25);
+      ctx.beginPath(); ctx.moveTo(rect.x-6,yy); ctx.lineTo(rect.x,yy); ctx.stroke();
+      if (m%2===0) text(fmt(m*0.25,1)+'m', rect.x-10, yy, COL.dim, 9, 'right');
+    }
+    text('V_eff = '+fmt(geom.VeffL,0)+' L · T = '+
+         (S.q>0?fmt(retentionDays(geom,S.q),1)+' days':'∞'),
+         rect.x+6, rect.y-12, COL.ink, 10, 'left');
+  }
+}
+// CH1 persistent measurement markers — bar chart above the tank
+function drawMarkers(rect){
+  if (S.chapter!==1) return;
+  const w=Math.min(rect.w,340), x=rect.x+(rect.w-w)/2, y=rect.y-104, h=64;
+  ctx.fillStyle='rgba(15,20,29,.86)'; ctx.strokeStyle=COL.hair;
+  ctx.fillRect(x,y,w,h+30); ctx.strokeRect(x+.5,y+.5,w,h+30);
+  text('SOLIDS ESCAPED vs WATER USE', x+w/2, y+11, COL.dim, 9, 'center');
+  const n=CONFIG.Q_SETTINGS.length, bw=(w-40)/n;
+  CONFIG.Q_SETTINGS.forEach((q,i)=>{
+    const m=S.markers.find(k=>k.q===q), bx2=x+22+i*bw;
+    const bh = m ? clamp(m.pct/32,0,1)*(h-22) : 0;
+    if (m){ ctx.fillStyle=COL.red; ctx.fillRect(bx2, y+h-bh, bw-10, bh);
+      text(m.escaped+'', bx2+(bw-10)/2, y+h-bh-8, COL.red, 10, 'center'); }
+    else { ctx.strokeStyle='rgba(255,255,255,.2)';
+      ctx.strokeRect(bx2+.5, y+h-14, bw-10, 14); }
+    text(q+'', bx2+(bw-10)/2, y+h+10, COL.dim, 9, 'center');
+  });
+  text('L/day →', x+w-26, y+h+22, COL.dim, 9, 'center');
+}
+/* transient fx (cosmetic only — sim state never lives here) */
+function spawnFx(kind,x,y,txt){ if (REDUCED && kind!=='label') return;
+  S.fx.push({kind,x,y,txt,t:0,dur:kind==='label'?1.6:0.8}); }
+function drawFx(dt){
+  for (let i=S.fx.length-1;i>=0;i--){ const f=S.fx[i]; f.t+=dt;
+    const k=f.t/f.dur;
+    if (k>=1){ S.fx.splice(i,1); continue; }
+    if (f.kind==='splash'){ ctx.strokeStyle='rgba(55,208,160,'+(1-k)*.7+')';
+      ctx.lineWidth=1.5; ctx.beginPath(); ctx.arc(f.x,f.y,4+easeOut(k)*22,0,6.283); ctx.stroke(); }
+    else if (f.kind==='label'){ text(f.txt, f.x, f.y-easeOut(k)*22,
+      'rgba(255,176,32,'+(1-k)+')', 12, 'center'); }
+  }
+}
+/* =============================== INPUT ================================ */
+canvas.addEventListener('pointerdown', e=>{
+  const r=S.houseRect;
+  if (S.canFlush && r && e.clientX>=r.x && e.clientX<=r.x+r.w &&
+      e.clientY>=r.y && e.clientY<=r.y+r.h) lessons.action('flush');
+});
+window.addEventListener('keydown', e=>{
+  if (e.target.tagName==='INPUT' || e.target.tagName==='BUTTON') return;
+  const k=e.key.toLowerCase();
+  if (k==='r') lessons.resetChapter();
+  else if (k===' '){ e.preventDefault(); S.paused=!S.paused; }
+  else if (k==='v') setOverlay('V',!S.overlayV);
+  else if (k==='t') setOverlay('T',!S.overlayT);
+  else if (k==='f' && S.canFlush) lessons.action('flush');
+});
+const tglV=document.getElementById('tglV'), tglT=document.getElementById('tglT');
+function setOverlay(which,on){
+  if (which==='V'){ S.overlayV=on; tglV.classList.toggle('on',on);
+    tglV.setAttribute('aria-pressed',on); }
+  else { S.overlayT=on; tglT.classList.toggle('on',on);
+    tglT.setAttribute('aria-pressed',on); }
+}
+tglV.onclick=()=>setOverlay('V',!S.overlayV);
+tglT.onclick=()=>setOverlay('T',!S.overlayT);
+
+/* ================================ HUD/UI ================================ */
+const $=id=>document.getElementById(id);
+const elRead=$('readouts'), elCard=$('card'), elDots=$('dots'), elCh=$('chname'),
+  elHint=$('hint'), elVeil=$('veil'), elBanner=$('banner'),
+  elCtl=$('chapterControls');
+
+function setReadouts(rows){
+  elRead.innerHTML='<div class="micro" style="margin-bottom:4px">Readouts</div>';
+  for (const r of rows){
+    const d=document.createElement('div'); d.className='row';
+    d.innerHTML='<span class="micro">'+r.k+'</span><span class="val '+(r.cls||'')+'">'
+      +r.v+'</span>';
+    elRead.appendChild(d);
+  }
+}
+const CH_NAMES=['CH0 · THE FLUSH','CH1 · TURN THE TAP','CH2 · A STILL TANK',
+  'CH3 · NOTHING LEAVES ON ITS OWN','CH4 · TWO TANKS','CH5 · FIFTEEN YEARS',
+  'CH6 · THE RULE','SANDBOX'];
+function setDots(){
+  elDots.innerHTML='';
+  for (let i=0;i<8;i++){ const d=document.createElement('i');
+    if (i<S.chapter) d.className='done';
+    if (i===S.chapter) d.className='now';
+    elDots.appendChild(d); }
+  elCh.textContent=CH_NAMES[S.chapter];
+}
+function setCard(o){
+  $('cardEyebrow').textContent=o.eyebrow||'';
+  $('cardTitle').textContent=o.title||'';
+  $('cardText').innerHTML=o.text||'';
+  $('cardMono').textContent=o.mono||'';
+  const b=$('cardBtns'); b.innerHTML='';
+  (o.buttons||[]).forEach(bt=>{
+    const el=document.createElement('button');
+    el.className=bt.ghost?'ghost':'act'; el.textContent=bt.label;
+    el.disabled=!!bt.disabled; el.id=bt.id||'';
+    el.onclick=bt.cb; b.appendChild(el);
+  });
+}
+function setMono(t){ $('cardMono').textContent=t; }
+function setHint(h){ elHint.innerHTML=h; }
+function banner(msg){ elBanner.textContent=msg; elBanner.classList.add('show'); }
+function fadeEnv(cb){
+  if (REDUCED){ cb(); return; }
+  elVeil.classList.add('on');
+  setTimeout(()=>{ cb(); elVeil.classList.remove('on'); }, 850);
+}
+function clearControls(){ elCtl.innerHTML=''; elCtl.classList.remove('show'); }
+// slider factory (44px touch targets, mono value readout)
+function addSlider(o){
+  elCtl.classList.add('show');
+  const row=document.createElement('div'); row.className='sliderRow';
+  const lab=document.createElement('label'); lab.textContent=o.label;
+  const inp=document.createElement('input'); inp.type='range';
+  inp.min=o.min; inp.max=o.max; inp.step=o.step||1; inp.value=o.value;
+  inp.setAttribute('aria-label',o.label);
+  const sv=document.createElement('span'); sv.className='sv';
+  const upd=()=>{ sv.textContent=o.fmt(+inp.value); };
+  inp.oninput=()=>{ upd(); o.onInput(+inp.value); };
+  row.append(lab,inp,sv); elCtl.appendChild(row); upd();
+  return { set:v=>{ inp.value=v; upd(); }, get:()=>+inp.value, inp };
+}
+function addToggle(o){
+  elCtl.classList.add('show');
+  const row=document.createElement('div'); row.className='sliderRow';
+  const lab=document.createElement('label'); lab.textContent=o.label;
+  const bt=document.createElement('button'); bt.className='ghost togBtn';
+  let on=!!o.on;
+  const upd=()=>{ bt.textContent=on?'ON':'OFF';
+    bt.style.color=on?'var(--amber)':'var(--dim)';
+    bt.style.borderColor=on?'var(--amber)':'var(--hair)'; };
+  bt.onclick=()=>{ on=!on; upd(); o.onChange(on); };
+  row.append(lab,bt); elCtl.appendChild(row); upd();
+  return { get:()=>on, set:v=>{ on=v; upd(); } };
+}
+/* modal quiz — two modes: ungraded-stored (CH0 prediction) and graded with
+   retry + chapter-referencing hints (CH6) */
+const mWrap=$('modalWrap');
+function showModal(){ mWrap.classList.add('show'); }
+function hideModal(){ mWrap.classList.remove('show'); }
+function askQuestion(spec, done){
+  $('mEyebrow').textContent=spec.eyebrow||'';
+  $('mTitle').textContent=spec.title;
+  const body=$('mBody'); body.innerHTML='';
+  if (spec.formal){ const f=document.createElement('div'); f.className='formal';
+    f.innerHTML=spec.formal; body.appendChild(f); }
+  const fb=$('mFb'); fb.textContent=spec.fb||'';
+  const btns=$('mBtns'); btns.innerHTML='';
+  let sel=-1; const opts=[];
+  spec.opts.forEach((t,i)=>{
+    const b=document.createElement('button'); b.className='opt'; b.innerHTML=t;
+    b.onclick=()=>{
+      if (spec.graded===false){                      // ungraded: store & close
+        opts.forEach(o=>o.classList.remove('sel')); b.classList.add('sel'); sel=i;
+        go.disabled=false; return;
+      }
+      if (i===spec.correct){ b.classList.add('right');
+        fb.textContent='Correct. '+(spec.why||'');
+        opts.forEach(o=>o.onclick=null);
+        setTimeout(()=>done(true), 900);
+      } else { b.classList.add('wrong');
+        fb.textContent='Not quite — '+spec.hint; }
+    };
+    opts.push(b); body.appendChild(b);
+  });
+  const go=document.createElement('button'); go.className='act';
+  go.textContent=spec.goLabel||'Lock it in';
+  if (spec.graded===false){
+    go.disabled=spec.opts.length>0;             // no options -> plain continue button
+    go.onclick=()=>done(sel); btns.appendChild(go);
+  }
+  showModal();
+}
+/* =============================== LESSONS ================================
+   Chapters are data-driven objects run by the `lessons` manager, which owns
+   gating, teardown, dots and hints. One idea per chapter.                  */
+function clockStr(){
+  const s=S.simClock;
+  if (s<7200) return fmt(s/60,0)+' min';
+  if (s<172800) return fmt(s/3600,1)+' h';
+  if (s<63072000) return fmt(s/86400,1)+' days';
+  return fmt(s/31536000,1)+' years';
+}
+function tealRow(k,v){ return {k,v,cls:'teal'}; }
+function startSlugRun(tank,q,seed){
+  tank.runGeom = makeGeom(tank.vL, tank.sludgeL, tank.scumL);
+  tank.u = flowU(tank.runGeom, q);
+  tank.particles = makeSlug(seed, CONFIG.SLUG_N, tank.runGeom, S.disposal);
+  tank.done=false;
+  tank.ts = tank.u>0 ? (tank.runGeom.L/tank.u)/CONFIG.TEST_SECONDS
+    : (tank.runGeom.Heff/CONFIG.FINE_VS_LOG[0])/CONFIG.SETTLE_SECONDS;
+  S.timeScale = tank.ts; S.running = true;
+}
+function stdReadouts(extra){
+  const t=S.tanks[0], g=makeGeom(t.vL,t.sludgeL,t.scumL);
+  const rows=[
+    {k:'SIM CLOCK', v:clockStr()},
+    {k:'IN', v:fmt(S.q,0)+' L/day'},
+    {k:'OUT', v:fmt(S.q,0)+' L/day'},   // the SAME number — conservation is structural
+    {k:'RETENTION T', v:S.q>0?fmt(retentionDays(g,S.q),1)+' d':'∞', cls:'teal'},
+  ];
+  return rows.concat(extra||[]);
+}
+
+const CHAPTERS=[
+/* ---------- CH0 · HOOK — commit to a prediction, ungraded ---------- */
+{ name:'hook',
+  setup(){
+    S.view='hidden'; S.tanks=[makeTank(CONFIG.V_DEFAULT)];
+    S.q=CONFIG.Q_TYPICAL; S.canFlush=true; S.flushCount=0; S.clockRun=false;
+    setHint('<b>Tap the house</b> or press <b>F</b> to flush · <b>R</b> restarts the chapter');
+    setCard({eyebrow:'CHAPTER 0 · THE FLUSH', title:'You flush 9 litres. Then what?',
+      text:'Every drain in this house ends in a buried concrete box that you have '+
+        'never once seen inside. Flush a few times.', mono:'flushes: 0'});
+    S.readFn=()=>stdReadouts([{k:'FLUSHES',v:S.flushCount+''}]);
+  },
+  onAction(type){
+    if (type!=='flush') return;
+    S.flushCount++;
+    const l=layout(), r=l.tanks[0];
+    spawnFx('splash', r.x+12, r.y+18); spawnFx('label', r.x+12, r.y-6, '+9 L in');
+    setMono('flushes: '+S.flushCount);
+    if (S.flushCount>=2 && !this._asked){
+      this._asked=true;
+      setCard({eyebrow:'CHAPTER 0 · THE FLUSH', title:'You flush 9 litres. Then what?',
+        text:'Time to commit — no grade, just a written prediction. You will meet it again at the end.',
+        mono:'flushes: '+S.flushCount,
+        buttons:[{label:'COMMIT MY PREDICTION', cb:()=>{
+          askQuestion({eyebrow:'PREDICTION · UNGRADED', graded:false,
+            title:'It is one hour after the flush. Where is MOST of that 9 litres now?',
+            goLabel:'Lock it in',
+            opts:['Still in the tank — it stores everything until the pumper truck empties it',
+              'It soaked straight down into the soil underneath the tank',
+              'An equal 9 litres was pushed out the far side of the tank, into the yard',
+              'Mostly gone up the vent pipe as vapour']},
+            sel=>{ S.prediction=sel; hideModal();
+              setCard({eyebrow:'CHAPTER 0 · THE FLUSH', title:'Locked in.',
+                text:'Let’s find out.',
+                buttons:[{label:'OPEN THE GROUND →', cb:()=>lessons.advance()}]});
+            });
+        }}]});
+    }
+  },
+  teardown(){ this._asked=false; S.canFlush=false; }
+},
+/* ---------- CH1 · ISOLATE — dial the flow, same slug every time ---------- */
+{ name:'isolate',
+  setup(){
+    S.view='single'; S.tanks=[makeTank(CONFIG.V_DEFAULT)]; S.q=600;
+    S.markers=[]; S.clockRun=false;
+    setHint('Watch the <b>slowest specks</b>: floor first, or outlet pipe first? '+
+      '<b>V</b> flow · <b>T</b> measure · <b>R</b> reset');
+    const self=this;
+    this.slider=addSlider({label:'WATER USE', min:0, max:4, step:1, value:2,
+      fmt:i=>CONFIG.Q_SETTINGS[i]+' L/d',
+      onInput:i=>{ if(!S.running) S.q=CONFIG.Q_SETTINGS[i]; }});
+    this.renderCard();
+    S.readFn=()=>{ const c=S.tanks[0].counts;
+      return stdReadouts([
+        {k:'SUSPENDED', v:c.active+''},
+        {k:'ESCAPED', v:c.escaped+' / '+CONFIG.SLUG_N, cls:'red'},
+        {k:'SPEED', v:'×'+fmt(S.timeScale,0)}]); };
+  },
+  renderCard(){
+    const done=S.markers.length;
+    const btns=[{label:'SEND THE STANDARD SLUG', cb:()=>{
+      if (S.running) return;
+      S.simClock=0; startSlugRun(S.tanks[0], S.q, CONFIG.SEED_STANDARD);
+    }}];
+    if (done>=3) btns.push({label:'AND IF IT WERE ZERO? →', ghost:true,
+      cb:()=>lessons.advance()});
+    setCard({eyebrow:'CHAPTER 1 · TURN THE TAP',
+      title:'The tank was never storing anything.',
+      text:'It is already full: <b>every litre in shoves a litre out</b> — check IN and OUT, '+
+        'top-left. Inside, a race: solids sink while flow drags them to the outlet. '+
+        'Send the <i>identical</i> murky slug at ≥ 3 different water uses.',
+      mono:done?'measured '+done+' of 5 settings':'no measurements yet',
+      buttons:btns});
+  },
+  onRunDone(){
+    const t=S.tanks[0], esc=t.counts.escaped,
+      pct=Math.round(esc/CONFIG.SLUG_N*100),
+      g=t.runGeom, T=retentionDays(g,S.q);
+    S.markers=S.markers.filter(m=>m.q!==S.q);
+    S.markers.push({q:S.q, escaped:esc, pct});
+    this.renderCard();
+    setMono(S.q+' L/d → escaped '+esc+'/200 ('+pct+'%) · T = '+fmt(T,1)+' d');
+  },
+  teardown(){ clearControls(); }
+},
+/* ---------- CH2 · NAKED CASE — zero flow, retention infinite ---------- */
+{ name:'naked',
+  setup(){
+    S.view='single'; S.tanks=[makeTank(CONFIG.V_DEFAULT)]; S.q=0;
+    S.clockRun=false; this._revealAt=0;
+    setHint('Nothing to do but <b>watch closely</b>. Where does each kind of speck end up?');
+    setCard({eyebrow:'CHAPTER 2 · A STILL TANK',
+      title:'Zero flow. Infinite retention.',
+      text:'The household sleeps: your extrapolation made real. Drop one murky slug '+
+        'into perfectly still water and watch what water does when it is given time.',
+      buttons:[{label:'DROP ONE MURKY SLUG', cb:()=>{
+        if (S.running) return;
+        S.simClock=0; startSlugRun(S.tanks[0], 0, CONFIG.SEED_STANDARD);
+      }}]});
+    S.readFn=()=>{ const c=S.tanks[0].counts;
+      const clar=Math.round((1-c.active/CONFIG.SLUG_N)*100);
+      return [
+        {k:'SIM CLOCK', v:clockStr()},
+        {k:'OUTFLOW', v:'0.000 L/day', cls:'teal'},   // exact — no flow term exists
+        {k:'VOLUME', v:fmt(CONFIG.V_DEFAULT,1)+' L', cls:'teal'},
+        {k:'SUSPENDED', v:c.active+''},
+        {k:'CLARITY', v:clar+' %', cls:clar===100?'teal':''}]; };
+  },
+  onRunDone(){ this._revealAt = performance.now()+8000; S.clockRun=true; },
+  update(){
+    if (this._revealAt && performance.now()>this._revealAt){
+      this._revealAt=0;
+      const c=S.tanks[0].counts;
+      setCard({eyebrow:'CHAPTER 2 · A STILL TANK', title:'Water cleans itself — given time.',
+        text:'Every speck chose a layer: grit → <b>sludge</b>, grease → <b>scum</b>, '+
+          'and between them the <b>clear-water window</b> (teal bracket). Outflow 0.000, '+
+          'volume unchanged — to displayed precision, forever. Retention time is the whole secret.',
+        mono:'settled '+c.settled+' · scum '+c.scummed+' · escaped '+c.escaped,
+        buttons:[{label:'SO WHEN DOES WATER LEAVE? →', cb:()=>lessons.advance()}]});
+    }
+  },
+},
+/* ---------- CH3 · COMPLEMENT — nothing leaves until you act ---------- */
+{ name:'complement',
+  setup(){
+    // keep the stratified tank from CH2 on screen (particles rest in layers)
+    S.q=0; S.clockRun=true; S.timeScale=375000; S.inToday=0; S.outToday=0;
+    this._t0=S.simClock; this._answered=false;
+    setHint('The counter is running… <b>F</b> or tap the house to flush when asked.');
+    setCard({eyebrow:'CHAPTER 3 · NOTHING LEAVES ON ITS OWN',
+      title:'How long until the next litre leaves?',
+      text:'The tank sits full to the lip of its outlet. Watch the still-water counter '+
+        'and decide: when does it flow again?'});
+    S.readFn=()=>[
+      {k:'STILL FOR', v:fmt((S.simClock-this._t0)/86400,1)+' days'},
+      {k:'OUTFLOW', v:'0.000 L', cls:'teal'},
+      {k:'IN TODAY', v:fmt(S.inToday,1)+' L'},
+      {k:'OUT TODAY', v:fmt(S.outToday,1)+' L', cls:S.outToday>0?'red':''}];
+  },
+  update(){
+    if (!this._answered && S.simClock-this._t0 > 40*86400){
+      this._answered=true; S.canFlush=true;
+      setCard({eyebrow:'CHAPTER 3 · NOTHING LEAVES ON ITS OWN',
+        title:'The answer is: forever.',
+        text:'Forty simulated days, zero litres out. A full tank at rest does nothing '+
+          '— there is no pump in there, only displacement. <b>You</b> make it flow. Flush.'});
+    }
+  },
+  onAction(type){
+    if (type!=='flush' || !this._answered) return;
+    S.inToday+=CONFIG.FLUSH_L; S.outToday=S.inToday;  // one quantity, two labels
+    const l=layout(), r=l.tanks[0];
+    spawnFx('splash', r.x+12, r.y+20); spawnFx('label', r.x+12, r.y-8,'+9 L IN');
+    spawnFx('splash', r.x+r.w-12, r.y+40);
+    spawnFx('label', r.x+r.w-12, r.y-8,'+9 L OUT — same moment');
+    if (S.inToday>=18 && !this._done){ this._done=true;
+      setCard({eyebrow:'CHAPTER 3 · NOTHING LEAVES ON ITS OWN',
+        title:'In 9 · out 9 — simultaneously.',
+        text:'That is your Chapter 0 flush, resolved: the tank never held it. '+
+          'Which raises the stakes: if water passes straight through, only <b>size</b> buys time.',
+        buttons:[{label:'RACE TWO TANK SIZES →', cb:()=>lessons.advance()}]});
+    } else setMono('again — feel the displacement');
+  },
+  teardown(){ S.canFlush=false; this._answered=false; this._done=false; S.clockRun=false; }
+},
+/* ---------- CH4 · QUANTIFY — volume ratio 2 -> retention ratio exactly 2 ---------- */
+{ name:'quantify',
+  setup(){
+    S.view='twin'; S.q=1200; S.clockRun=false; this._ran=false;
+    S.tanks=[makeTank(CONFIG.V_DEFAULT,'BIG · 4000 L'),
+             makeTank(CONFIG.V_SMALL,'SMALL · 2000 L')];
+    setHint('Same flow, same slug, <b>fair by construction</b> — only the volume differs.');
+    this.slider=addSlider({label:'WATER USE', min:200, max:2400, step:100, value:1200,
+      fmt:v=>v+' L/d', onInput:v=>{ if(!S.running) S.q=v; }});
+    this.renderCard();
+    S.readFn=()=>{
+      const gA=makeGeom(S.tanks[0].vL,0,0), gB=makeGeom(S.tanks[1].vL,0,0);
+      const TA=retentionDays(gA,S.q), TB=retentionDays(gB,S.q);
+      return [
+        {k:'T BIG', v:fmt(TA,2)+' d', cls:'teal'},
+        {k:'T SMALL', v:fmt(TB,2)+' d'},
+        {k:'RATIO', v:fmt(TA/TB,2)+' ×', cls:'teal'},
+        {k:'ESC BIG', v:S.tanks[0].counts.escaped+'', cls:'red'},
+        {k:'ESC SMALL', v:S.tanks[1].counts.escaped+'', cls:'red'}];
+    };
+  },
+  renderCard(){
+    const btns=[{label:'EQUAL INPUT — SAME SLUG TO BOTH', cb:()=>{
+      if (S.running) return;
+      S.simClock=0;
+      startSlugRun(S.tanks[0], S.q, CONFIG.SEED_STANDARD);
+      startSlugRun(S.tanks[1], S.q, CONFIG.SEED_STANDARD);
+      S.timeScale=S.tanks[0].ts; S.tanks[1].ts=S.tanks[0].ts; // one clock, honest race
+    }}];
+    if (this._ran) btns.push({label:'AND OVER 15 YEARS? →', ghost:true,
+      cb:()=>lessons.advance()});
+    setCard({eyebrow:'CHAPTER 4 · TWO TANKS',
+      title:'Half the volume, half the time.',
+      text:'Predict first: the small tank has exactly half the volume. What happens to '+
+        'its retention time — and to the slug? One button feeds both tanks '+
+        '<b>identically</b>. Then try halving the water use: can the small tank heal?',
+      buttons:btns});
+  },
+  onRunDone(){
+    this._ran=true;
+    this.renderCard();
+    const gA=makeGeom(S.tanks[0].vL,0,0), gB=makeGeom(S.tanks[1].vL,0,0);
+    setMono('T '+fmt(retentionDays(gA,S.q),2)+' d vs '+fmt(retentionDays(gB,S.q),2)+
+      ' d — ratio 2.00 exactly · escaped '+S.tanks[0].counts.escaped+' vs '+
+      S.tanks[1].counts.escaped);
+  },
+  teardown(){ clearControls(); this._ran=false; }
+},
+/* ---------- CH5 · APPLY — fifteen years, pump-outs on/off ---------- */
+{ name:'apply',
+  setup(){
+    S.view='single'; S.q=CONFIG.Q_TYPICAL; S.clockRun=false;
+    S.tanks=[makeTank(CONFIG.V_DEFAULT)];
+    this.st={running:false, day:0, pumps:0, ranOff:false, ranOn:false,
+             escFrac:0, failedYear:null};
+    setHint('The <b>clear-water window</b> (teal bracket) is the thing to watch. '+
+      'It IS the treatment.');
+    this.pump=addToggle({label:'PUMP EVERY 3 YRS', on:false, onChange:()=>{}});
+    this.renderCard();
+    S.readFn=()=>{
+      const t=S.tanks[0], g=makeGeom(t.vL,t.sludgeL,t.scumL);
+      const fill=Math.round((t.sludgeL+t.scumL)/t.vL*100);
+      return [
+        {k:'YEAR', v:fmt(this.st.day/365,1)},
+        {k:'SLUDGE+SCUM', v:fill+' %', cls:fill>40?'red':''},
+        {k:'RETENTION T', v:fmt(retentionDays(g,S.q),1)+' d', cls:'teal'},
+        {k:'SOLIDS OUT', v:Math.round(this.st.escFrac*100)+' %',
+         cls:this.st.escFrac>0.3?'red':''},
+        {k:'DRAIN FIELD', v:Math.round(drainHealth()*100)+' %',
+         cls:drainHealth()>0.35?'teal':'red'},
+        {k:'PUMP-OUTS', v:this.st.pumps+' ($'+(this.st.pumps*CONFIG.PUMP_COST)+')'}];
+    };
+  },
+  renderCard(){
+    const st=this.st, both=st.ranOff&&st.ranOn;
+    const btns=[{label:'RUN 15 YEARS', cb:()=>{
+      if (st.running) return;
+      S.tanks=[makeTank(CONFIG.V_DEFAULT)];           // fresh tank & drain field per run
+      st.running=true; st.day=0; st.pumps=0; st.escFrac=0; st.failedYear=null;
+      st.withPump=this.pump.get(); S.simClock=0;
+      setMono('running · pump-outs '+(st.withPump?'ON':'OFF'));
+    }}];
+    if (both) btns.push({label:'NAME THE RULE →', ghost:true, cb:()=>lessons.advance()});
+    setCard({eyebrow:'CHAPTER 5 · FIFTEEN YEARS',
+      title:'The $15,000 mistake is slow.',
+      text:'A 4-person household, year after year. Settled solids never leave by '+
+        'themselves — sludge and scum squeeze the clear-water window from both sides. '+
+        'Run 15 years <b>both ways</b>: with the pump toggle OFF, then ON.',
+      mono:st.ranOff&&!st.ranOn?'now run it with pump-outs ON':
+           (st.ranOn&&!st.ranOff?'now run it with pump-outs OFF':''),
+      buttons:btns});
+  },
+  fixed(){
+    const st=this.st; if (!st.running || S.paused) return;
+    const t=S.tanks[0];
+    for (let i=0;i<2 && st.running;i++){               // 2 sim-days per fixed substep
+      st.day++;
+      if (st.withPump && st.day%(CONFIG.PUMP_INTERVAL_Y*365)===0){
+        t.sludgeL=0; t.scumL=0; st.pumps++;
+        const l=layout(), r=l.tanks[0];
+        spawnFx('label', r.x+r.w*0.45, r.y-16, 'PUMPED · −$'+CONFIG.PUMP_COST);
+      }
+      const d=simDay(t, S.q, CONFIG.SEED_STANDARD+st.day, false);
+      st.escFrac=d.escFrac;
+      S.simClock=st.day*86400;
+      if (drainHealth()<=0 && !st.failedYear){ st.failedYear=st.day/365;
+        st.running=false; }
+      if (st.day>=CONFIG.YEARS_CH5*365) st.running=false;
+    }
+    if (!st.running) this.finishRun();
+  },
+  finishRun(){
+    const st=this.st;
+    if (st.withPump) st.ranOn=true; else st.ranOff=true;
+    this.renderCard();
+    if (st.failedYear)
+      setMono('year '+fmt(st.failedYear,1)+': DRAIN FIELD CLOGGED — sewage backs up. '+
+        'Replacement ≈ $15,000');
+    else
+      setMono('15 years done · drain field '+Math.round(drainHealth()*100)+
+        '% · total pumping $'+(st.pumps*CONFIG.PUMP_COST));
+    this.renderCard();
+  },
+  teardown(){ clearControls(); }
+},
+/* ---------- CH6 · FORMALIZE — the rule, the old prediction, 3/3 gate ---------- */
+{ name:'formalize',
+  setup(){
+    S.view='single'; S.q=CONFIG.Q_TYPICAL; S.clockRun=false;
+    S.tanks=[makeTank(CONFIG.V_DEFAULT)];
+    setHint('Answer from what you <b>did</b>, not from memory.');
+    S.readFn=()=>stdReadouts();
+    const predOpts=['“Still in the tank — it stores everything until it is pumped”',
+      '“It soaked straight down into the soil underneath”',
+      '“An equal 9 litres was pushed out the far side”',
+      '“Mostly gone up the vent pipe as vapour”'];
+    const predTxt = S.prediction==null ? 'you never committed — brave'
+      : predOpts[S.prediction];
+    const self=this;
+    setCard({eyebrow:'CHAPTER 6 · THE RULE', title:'You have earned the formula.',
+      text:'Everything you watched, in one line.',
+      buttons:[{label:'SHOW THE RULE', cb:()=>{
+        askQuestion({eyebrow:'THE RULE — EARNED, NOT ANNOUNCED', graded:false, opts:[],
+          title:'A septic tank is a flow-through settling basin.',
+          formal:'OUT = IN — always.<br>Treatment is time:&nbsp; <b>T = V<sub>eff</sub> / Q</b>'+
+            '<br>Long T ⇒ solids settle. Short T ⇒ they ride to the drain field.',
+          fb:'In Chapter 0 you predicted: '+predTxt+'. You then watched the truth in '+
+            'Chapter 3: an equal volume leaves within minutes — the tank was never storage.',
+          goLabel:'START THE 3 QUESTIONS'}, ()=>self.quiz(0,0));
+      }}]});
+  },
+  quiz(i){
+    const qs=[
+      {title:'Laundry marathon: today your household flow Q doubles. Retention time T…',
+       opts:['doubles too','halves','is unchanged — the tank is a fixed size',
+         'drops to zero'], correct:1,
+       hint:'Chapter 4: T = V_eff / Q. The half-size tank at equal flow is the same '+
+         'experiment as double flow in the big one — you watched ratio 2.00.',
+       why:'Double Q, half T — the slug gets half the settling time.'},
+      {title:'Nobody pumps for ten years, so sludge and scum fill half the tank. The '+
+         'effluent turns dirty because…',
+       opts:['the bacteria have died','V_eff halved, so T halved — slow fines now reach '+
+         'the outlet','the water pressure rose','the outlet pipe corroded'], correct:1,
+       hint:'Chapter 5: you watched the clear-water window shrink from both sides. '+
+         'That window IS V_eff.',
+       why:'Same law as laundry day, driven from the V side instead of the Q side.'},
+      {title:'You flush 9 L into a working (full) tank. How much water reaches the '+
+         'drain field, and when?',
+       opts:['None, until the tank is pumped','9 L, within minutes',
+         '9 L, after roughly three weeks','Only the solid part'], correct:1,
+       hint:'Chapter 3: the IN and OUT counters moved at the same moment.',
+       why:'Displacement: a full box passes volume through instantly; only the '+
+         'solids stay behind (for a while).'}];
+    if (i>=qs.length){
+      hideModal();
+      setCard({eyebrow:'CHAPTER 6 · THE RULE', title:'3 / 3 — sandbox unlocked.',
+        text:'The tank is yours: any flow, any size, any neglect.',
+        buttons:[{label:'ENTER THE SANDBOX →', cb:()=>lessons.advance()}]});
+      return;
+    }
+    const q=qs[i];
+    askQuestion({eyebrow:'CHECK '+(i+1)+' OF 3 · retry until right', title:q.title,
+      opts:q.opts, correct:q.correct, hint:q.hint, why:q.why},
+      ()=>this.quiz(i+1));
+  },
+},
+/* ---------- SANDBOX — everything unlocked ---------- */
+{ name:'sandbox',
+  setup(){
+    S.view='single'; S.sandbox=true; S.q=600; S.clockRun=false; S.canFlush=true;
+    S.tanks=[makeTank(CONFIG.V_DEFAULT)];
+    const t=S.tanks[0], self=this;
+    setHint('<b>F</b>/tap house flush · <b>R</b> reset · <b>Space</b> pause · '+
+      '<b>V</b> flow · <b>T</b> measure');
+    this.sq=addSlider({label:'WATER USE', min:0, max:3000, step:50, value:600,
+      fmt:v=>v+' L/d', onInput:v=>{ S.q=v; self.formula(); }});
+    this.sv=addSlider({label:'TANK SIZE', min:1500, max:6000, step:100, value:4000,
+      fmt:v=>v+' L', onInput:v=>{ t.vL=v; self.formula(); }});
+    this.ss=addSlider({label:'SLUDGE FILL', min:0, max:60, step:1, value:0,
+      fmt:v=>v+' %', onInput:v=>{ t.sludgeL=v/100*t.vL*0.75;
+        t.scumL=v/100*t.vL*0.25; self.formula(); }});
+    addToggle({label:'GARBAGE DISPOSAL', on:false, onChange:v=>{ S.disposal=v; }});
+    setCard({eyebrow:'SANDBOX · FREE PLAY', title:'Break it. Watch T.',
+      text:'Every control at once. Find the cliff: how much sludge, or how much flow, '+
+        'before the window stops protecting the drain field?',
+      buttons:[
+        {label:'SEND A SLUG', cb:()=>{ if (S.running) return;
+          S.simClock=0; startSlugRun(t, S.q, S.seed); self.formula(); }},
+        {label:'PUMP OUT', ghost:true, cb:()=>{ t.sludgeL=0; t.scumL=0;
+          this.ss.set(0); self.formula();
+          const l=layout(), r=l.tanks[0];
+          spawnFx('label', r.x+r.w*0.45, r.y-16, 'PUMPED'); }},
+        {label:'RESEED', ghost:true, cb:()=>{
+          S.seed=(Math.imul(S.seed,1664525)+1013904223)>>>0;   // deterministic sequence
+          setMono('seed → '+S.seed+' (runs stay reproducible)'); }}]});
+    this.formula();
+    S.readFn=()=>{ const c=t.counts, g=makeGeom(t.vL,t.sludgeL,t.scumL);
+      return stdReadouts([
+        {k:'V_EFF', v:fmt(g.VeffL,0)+' L', cls:'teal'},
+        {k:'SUSPENDED', v:c.active+''},
+        {k:'ESCAPED', v:c.escaped+' / '+CONFIG.SLUG_N, cls:'red'},
+        {k:'SEED', v:S.seed+''}]); };
+  },
+  formula(){   // the live formula readout with real numbers (§ sandbox slot)
+    const t=S.tanks[0], g=makeGeom(t.vL,t.sludgeL,t.scumL);
+    setMono('T = V_eff / Q = '+fmt(g.VeffL,0)+' L ÷ '+fmt(S.q,0)+' L/d = '+
+      (S.q>0?fmt(retentionDays(g,S.q),2)+' days':'∞'));
+  },
+  onAction(type){
+    if (type!=='flush') return;
+    const l=layout(), r=l.tanks[0];
+    spawnFx('splash', r.x+12, r.y+20); spawnFx('label', r.x+12, r.y-8, '+9 L in');
+    spawnFx('label', r.x+r.w-12, r.y-8, '+9 L out');
+    this.formula();
+  },
+  teardown(){ clearControls(); S.sandbox=false; S.canFlush=false; S.disposal=false; }
+}];
+
+const lessons={
+  i:0, ch:CHAPTERS[0],
+  start(i){
+    if (this.ch && this.ch.teardown) this.ch.teardown();
+    // common teardown: stop runs, restore clocks, clear transient chrome
+    S.running=false; S.paused=false; S.timeScale=1; S.fx.length=0; S.canFlush=false;
+    clearControls(); setMono('');
+    this.i=i; S.chapter=i; this.ch=CHAPTERS[i];
+    setDots(); this.ch.setup();
+  },
+  advance(){ if (this.i<CHAPTERS.length-1) fadeEnv(()=>this.start(this.i+1)); },
+  resetChapter(){ fadeEnv(()=>this.start(this.i)); },
+  action(t){ if (this.ch.onAction) this.ch.onAction(t); },
+};
+/* =============================== MAIN LOOP ============================== */
+function drips(rect, geom, outY){
+  if (REDUCED) return;                                  // cosmetic only
+  const flowing = S.q>0 || (S.running && S.tanks[0].u>0);
+  if (!flowing) return;
+  const x0=rect.x+rect.w, x1=VW*0.80-8, ph=performance.now()/900;
+  for (let k=0;k<3;k++){
+    const t=(ph+k/3)%1, dx=lerp(x0,x1,t);
+    ctx.fillStyle='rgba(55,208,160,'+(0.6*(1-t))+')';
+    ctx.beginPath(); ctx.arc(dx,outY,2,0,6.283); ctx.fill();
+  }
+  // solids reaching the drain field — a readout drawn as dots (rate from the sim)
+  const sf = (S.chapter===5 && lessons.ch.st) ? lessons.ch.st.escFrac : 0;
+  if (sf>0.02){
+    for (let k=0;k<Math.ceil(sf*4);k++){
+      const t=(ph*1.3+k/4)%1;
+      ctx.fillStyle='rgba(255,90,72,'+(0.8*(1-t))+')';
+      ctx.beginPath(); ctx.arc(lerp(x0,x1,t),outY+4,2.2,0,6.283); ctx.fill();
+    }
+  }
+}
+function draw(dtF){
+  const l=layout();
+  drawBG(l.groundY);
+  if (S.view!=='twin'){
+    const h=drawHouse(l.groundY);
+    const r=l.tanks[0];
+    pipePath(h.hx+h.hw-8, l.groundY-4, r.x+10, r.y+r.h*0.12);
+    const geom=drawTank(S.tanks[0], r, l.groundY, S.view==='hidden');
+    if (S.view!=='hidden'){
+      const outY=r.y+r.h*0.30;
+      drawDrainField(l.groundY, r.x+r.w-2, outY);
+      drips(r, geom, outY);
+      drawOverlays(S.tanks[0], r, geom);
+      drawMarkers(r);
+    } else {
+      pipePath(r.x+r.w-2, r.y+r.h*0.30, VW*0.86, r.y+r.h*0.30);
+      text('…to somewhere in the yard', VW*0.86, r.y+r.h*0.30+16, COL.dim, 10, 'right');
+    }
+  } else {
+    l.tanks.forEach((rect,i)=>{
+      pipePath(rect.x-22, rect.y+rect.h*0.08, rect.x+10, rect.y+rect.h*0.12);
+      const geom=drawTank(S.tanks[i], rect, l.groundY, false);
+      pipePath(rect.x+rect.w-10, rect.y+rect.h*0.30, rect.x+rect.w+22, rect.y+rect.h*0.30);
+      drawOverlays(S.tanks[i], rect, geom);
+    });
+  }
+  drawFx(dtF);
+}
+// fixed-timestep core stepping (§3.2.4): frame time only decides HOW MANY
+// substeps run, never their size — trajectories are frame-rate independent
+function fixedStep(){
+  if (S.running){
+    let all=true;
+    for (const t of S.tanks){
+      if (!t.runGeom || t.done) continue;
+      t.counts=stepParticles(t.particles, t.runGeom, t.u, CONFIG.FIXED_DT*t.ts);
+      if (t.counts.active===0) t.done=true; else all=false;
+    }
+    S.simClock+=CONFIG.FIXED_DT*S.timeScale;
+    if (all){ S.running=false; if (lessons.ch.onRunDone) lessons.ch.onRunDone(); }
+  } else if (S.clockRun) S.simClock+=CONFIG.FIXED_DT*S.timeScale;
+  if (lessons.ch.fixed) lessons.ch.fixed();
+}
+let last=performance.now(), acc=0;
+function frame(now){
+  const dtF=Math.min((now-last)/1000, CONFIG.MAX_FRAME); last=now;
+  if (!S.paused){
+    acc+=dtF;
+    while (acc>=CONFIG.FIXED_DT){ fixedStep(); acc-=CONFIG.FIXED_DT; }
+  }
+  draw(dtF);
+  if (lessons.ch.update) lessons.ch.update(dtF);
+  if (S.readFn) setReadouts(S.readFn());
+  requestAnimationFrame(frame);
+}
+/* ============================ IN-PAGE SELF-TEST =========================
+   Re-asserts the baked facts on every load (§3.6.4). Fails loudly. */
+function runSelfTest(){
+  try{
+    const t=[];
+    const g4=makeGeom(4000,0,0), g2=makeGeom(2000,0,0);
+    t.push(['zero-flow velocity is exactly 0', flowU(g4,0)===0]);
+    t.push(['retention ratio exactly 2.0 for half volume',
+      Math.abs(retentionDays(g4,1200)/retentionDays(g2,1200)-2)<1e-12]);
+    t.push(['zero-flow slug: nothing escapes',
+      fastSlugRun(g4,0,CONFIG.SEED_STANDARD,CONFIG.SLUG_N,false).escaped===0]);
+    if (CONFIG.SELF_TEST){
+      const st=CONFIG.SELF_TEST;
+      const esc=CONFIG.Q_SETTINGS.map(q=>headlessStandardTest(q,4000).escaped);
+      t.push(['standard-test counts reproduce baked values',
+        esc.join(',')===st.escaped.join(',')]);
+      t.push(['escaped solids strictly monotonic in flow',
+        esc.every((e,i)=>i===0||e>esc[i-1])]);
+      t.push(['seeded rerun is identical',
+        headlessStandardTest(600,4000).escaped===headlessStandardTest(600,4000).escaped]);
+    } else t.push(['SELF_TEST constants baked', false]);
+    const bad=t.filter(x=>!x[1]);
+    if (bad.length){ banner('SELF-TEST FAILED: '+bad.map(x=>x[0]).join(' · ')); return false; }
+    console.log('SELF-TEST OK — '+t.length+' assertions passed');
+    return true;
+  }catch(e){ banner('SELF-TEST CRASHED: '+e.message); return false; }
+}
+/* boot */
+setDots();
+lessons.start(0);
+runSelfTest();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
